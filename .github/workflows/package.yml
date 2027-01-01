@@ -144,7 +144,9 @@ jobs:
           printf '%s\n' "7e778aefc094ca5a2ec7eafd304d936c1971f08fe9685cacf6ea769aaf47bc84  $patch_file" | shasum -a 256 -c
           git -C device apply --check "$patch_file"
           git -C device apply "$patch_file"
-          clang -std=c11 -O2 device/package/tests/boot_power_host.c -o "$RUNNER_TEMP/power-test"
+          mac_sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          test -f "$mac_sdk/usr/include/assert.h"
+          xcrun --sdk macosx clang -isysroot "$mac_sdk" -std=c11 -O2 device/package/tests/boot_power_host.c -o "$RUNNER_TEMP/power-test"
           "$RUNNER_TEMP/power-test"
       - name: Apply author's compact panic diagnostic heading
         shell: bash
