@@ -1,4 +1,4 @@
-name: Author route Intel host preflight
+name: Author route Intel signed MacPorts toolchain
 on:
   workflow_dispatch:
 permissions:
@@ -6,56 +6,49 @@ permissions:
 jobs:
   preflight:
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
-      HOMEBREW_NO_AUTO_UPDATE: '1'
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
-      - name: Check host and Apple SDKs
+      - name: Install verified binary-only MacPorts LLVM 22 on disposable runner
         shell: bash
         run: |
           set -euo pipefail
           test "$(uname -m)" = x86_64
-          uname -m
-          sw_vers
-          df -h .
-          test -d /Applications/Xcode_26.6.app/Contents/Developer
-          export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun --sdk macosx --show-sdk-version
-          xcrun --find ld-classic
+          test "$(uname -r | cut -d. -f1)" = 25
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
-          printf '%s\n' 'int preflight(void) { return 0; }' > "$work/probe.c"
-          xcrun --sdk macosx clang -target arm64e-apple-macos27.0 -c "$work/probe.c" -o "$work/probe.o"
-          file "$work/probe.o"
-          xcrun --sdk iphoneos clang -arch arm64e -c "$work/probe.c" -o "$work/ios.o"
-          file "$work/ios.o"
-      - name: Validate the author's exact APFS seed growth on scratch data
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          trap 'sudo -n rm -rf "$work"' EXIT
-          mkdir -p "$work/core/scripts" "$work/core/drivers/DarwinBoot/Test"
-          curl --fail --silent --show-error --location --retry 2 https://raw.githubusercontent.com/UniXNU/UniXNU/46e733132a52b16fb92f12802cfbe244814e6f2b/scripts/seed-data-grow.py -o "$work/core/scripts/seed-data-grow.py"
-          curl --fail --silent --show-error --location --retry 2 https://raw.githubusercontent.com/UniXNU/DarwinBoot/59fcf5d493a579d1a8a81b758a06686ff23f3910/Test/packed_ramdisk.py -o "$work/core/drivers/DarwinBoot/Test/packed_ramdisk.py"
-          cd "$work"
-          printf '%s\n' 'f9caab5325a6146a18e1d2913e1f16c248ec601a07a2621ac2d51e1473526916  core/scripts/seed-data-grow.py' 'efb5fac21ae94dcb1aecd47da2b73a7112b487e43692ac6396858552d27a0e48  core/drivers/DarwinBoot/Test/packed_ramdisk.py' | shasum -a 256 -c
-          hdiutil create -size 512m -layout NONE -fs APFS -volname Scratch -type UDTO "$work/base.cdr"
-          PYTHONPATH="$work/core/drivers/DarwinBoot/Test" python3 -B -c 'import packed_ramdisk as p; from pathlib import Path; print(p.pack(Path("base.cdr"),Path("base.dbr")))'
-          sudo -n "$(command -v python3)" -B "$work/core/scripts/seed-data-grow.py" --gib 96 "$work/base.dbr" "$work/grown.dbr"
-          sudo -n chmod a+r "$work/grown.dbr"
-          PYTHONPATH="$work/core/drivers/DarwinBoot/Test" python3 -B -c 'import packed_ramdisk as p; from pathlib import Path; n,e=p.regions(Path("grown.dbr").read_bytes()); assert n==96*1024**3 and e and e[0][0]==0 and bytes(e[0][1][32:36])==b"NXSB"; print("PASS exact 96 GiB synthetic APFS seed")'
-      - name: Check dependency availability without installing
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          brew --version
-          for p in llvm@22 lld@22 llvm lld; do
-            echo "== $p =="
-            brew info --json=v2 "$p" | python3 -c 'import json,sys; f=json.load(sys.stdin)["formulae"][0]; print("version:",f["versions"]["stable"]); print("bottle platforms:",sorted(f.get("bottle",{}).get("stable",{}).get("files",{})))' || echo "UNAVAILABLE $p"
+          curl --fail --location --silent --show-error --retry 2 https://distfiles.macports.org/MacPorts/MacPorts-2.12.7-26-Tahoe.pkg -o "$work/macports.pkg"
+          printf '%s\n' "588f14ccd3c6199559a070a80e6cddd6871721a08cc434775bf54378fd667910  $work/macports.pkg" | shasum -a 256 -c
+          pkgutil --check-signature "$work/macports.pkg"
+          sudo -n installer -pkg "$work/macports.pkg" -target /
+          test -x /opt/local/bin/port
+          sudo -n /opt/local/bin/port -N selfupdate
+          sudo -n /opt/local/bin/port -N -b install llvm-22 clang-22
+          /opt/local/bin/port installed llvm-22 clang-22
+          tools=/opt/local/libexec/llvm-22/bin
+          for t in clang lld-link llvm-lib llvm-rc llvm-ar llvm-objcopy llvm-nm llvm-as llvm-readobj; do
+            test -x "$tools/$t"
+            echo "$t: $tools/$t"
           done
-          command -v rustup || true
-          command -v ipsw || true
+          "$tools/clang" --version
+          "$tools/lld-link" --version
+          printf '%s\n' 'void efi_main(void) {}' > "$work/probe.c"
+          "$tools/clang" --target=aarch64-pc-windows-msvc -ffreestanding -c "$work/probe.c" -o "$work/probe.obj"
+          "$tools/lld-link" /machine:arm64 /subsystem:efi_application /entry:efi_main /nodefaultlib /out:"$work/probe.efi" "$work/probe.obj"
+          "$tools/llvm-readobj" --file-headers "$work/probe.efi"
+          file "$work/probe.efi"
+          echo 'PASS ARM64 EFI cross-link with LLVM 22'
+      - name: Test remaining open-source dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -n /opt/local/bin/port -N -b install dtc mtools glslang shaderc spirv-tools bison pkgconfig unifdef openssl3 zstd
+          export PATH="/opt/local/bin:/opt/local/sbin:/opt/local/libexec/llvm-22/bin:$PATH"
+          for t in dtc mformat mcopy glslangValidator glslc spirv-as bison pkg-config unifdef zstd; do
+            command -v "$t"
+          done
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          rustup run 1.98.0 rustc --version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
