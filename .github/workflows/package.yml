@@ -121,6 +121,17 @@ jobs:
           set -euo pipefail
           ./unixnu defconfig sheng_macos_defconfig -D ../device --os macos-27
           ./unixnu fetch --os macos-27
+          # releng/15.1 advanced after the old driver's lock was recorded.
+          # Fetch the exact locked commit, then keep the driver's original checks.
+          dep=../device/drivers/Ath12kWifi/deps/freebsd
+          test ! -e "$dep"
+          mkdir -p "$dep"
+          git -C "$dep" init -q
+          git -C "$dep" remote add origin https://github.com/freebsd/freebsd-src.git
+          git -C "$dep" sparse-checkout init --cone
+          git -C "$dep" fetch --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
+          git -C "$dep" checkout --detach FETCH_HEAD
+          test "$(git -C "$dep" rev-parse HEAD)" = 95719d8a895bf8170851e9844d9b4092b1d2b6fe
           python3 ../device/scripts/prepare-macos-install.py --reuse-policies
           python3 - <<'PY'
           import sys
