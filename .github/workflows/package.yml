@@ -1,4 +1,4 @@
-name: Author route sheng 8GiB boot candidate (encrypted output)
+name: Author power1 sheng 8GiB kernel only (encrypted output)
 on:
   workflow_dispatch:
 permissions:
@@ -130,19 +130,22 @@ jobs:
           assert b['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib']==96
           p.write_text(s)
           PY
-          # Base UEFI is explicitly the original 8 GiB path; do not apply the author's 12 GiB or power patches.
-          # The author's outliner-disable flag is used; PAC checking remains fail closed.
-          umask 077
-          python3 - <<'PY'
-          import os,secrets,pathlib
-          seed=format(1+secrets.randbelow(0xffffffff),'08x')
-          password=secrets.token_hex(16)
-          print('::add-mask::'+seed)
-          print('::add-mask::'+password)
-          with open(os.environ['GITHUB_ENV'],'a') as f:
-              f.write('UNIXNU_UNIQUE_CHIP_ID='+seed+'\nUNIXNU_LAB_PASSWORD='+password+'\n')
-          pathlib.Path(os.environ['RUNNER_TEMP'],'install-identity.txt').write_text('platform_seed='+seed+'\nusername=unixnu\npassword='+password+'\n')
-          PY
+          # No initialization, password, platform seed, or Data seed is generated here.
+      - name: Apply exact YF-97 power1 experimental patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file="$RUNNER_TEMP/sheng-power-experimental.patch"
+          python3 - "$patch_file" <<'POWER1'
+          import base64, pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(
+          'ZGlmZiAtLWdpdCBhL3BhY2thZ2UvQm9vdFBvd2VyLmggYi9wYWNrYWdlL0Jvb3RQb3dlci5oCmluZGV4IDQ1ZDc4ZTIuLmEyNjc1MzEgMTAwNjQ0Ci0tLSBhL3BhY2thZ2UvQm9vdFBvd2VyLmgKKysrIGIvcGFja2FnZS9Cb290UG93ZXIuaApAQCAtNSw2ICs1LDEzIEBACiAKIGVudW0geyBCb290UG93ZXJPZmYgPSAweDg0MDAwMDA4dSwgQm9vdFBvd2VyUmVzZXQgPSAweDg0MDAwMDA5dSB9OwogCisvKiBMZWF2ZSB0aGUgcmVjb3ZlcnkgcmVhc29uIGFybWVkIGZvciBwYW5pY3MgYW5kIHVuYXR0ZW5kZWQgdGVzdCBydW5zLiAqLworc3RhdGljIGlubGluZSBpbnQgYm9vdF9wb3dlcl9ub3JtYWwodW5zaWduZWQgdHlwZSwgaW50IG9mZiwgaW50IHJlc2V0LCB1bnNpZ25lZCB0aW1lZCkgeworICBpZiAodGltZWQpIHJldHVybiAwOworICByZXR1cm4gKCh0eXBlID09IGtQRUhhbHRDUFUgfHwgdHlwZSA9PSBrUEVVUFNEZWxheUhhbHRDUFUpICYmIG9mZikgfHwKKyAgICAgICAgICh0eXBlID09IGtQRVJlc3RhcnRDUFUgJiYgcmVzZXQpOworfQorCiAvKiBOb3RpZmljYXRpb25zIG11c3Qgbm90IGlzc3VlIGEgZmlybXdhcmUgdHJhbnNpdGlvbi4gVGhlIHBsYXRmb3JtIGNhbGxzIHRoaXMKICAqIG9ubHkgYWZ0ZXIgWE5VIGhhcyBzeW5jaHJvbml6ZWQgZmlsZXN5c3RlbXMgYW5kIGNvbXBsZXRlZCBkcml2ZXIgc2h1dGRvd24uICovCiBzdGF0aWMgaW50IGJvb3RfcG93ZXJfZGlzcGF0Y2godW5zaWduZWQgdHlwZSwgaW50IG9mZl9hdmFpbGFibGUsIGludCByZXNldF9hdmFpbGFibGUsCmRpZmYgLS1naXQgYS9wYWNrYWdlL0Jvb3RSZXNldC5jIGIvcGFja2FnZS9Cb290UmVzZXQuYwppbmRleCA0MDA5NDk2Li41MjljZTZmIDEwMDY0NAotLS0gYS9wYWNrYWdlL0Jvb3RSZXNldC5jCisrKyBiL3BhY2thZ2UvQm9vdFJlc2V0LmMKQEAgLTM2LDYgKzM2LDkgQEAgc3RhdGljIHVpbnQ2NF90IHBzY2kodWludDY0X3QgZmlkLCB1aW50NjRfdCBhMSkgewogCiAjaWYgZGVmaW5lZChYTlVfVEFSR0VUX09TX09TWCkgJiYgWE5VX1RBUkdFVF9PU19PU1gKIHN0YXRpYyBpbnQgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlOworc3RhdGljIHVuc2lnbmVkIHBsYXRmb3JtX3RpbWVkOworc3RhdGljIGludCBwcmVwYXJlX25vcm1hbF9ib290KHZvaWQpOworc3RhdGljIHZvaWQgcmVzdG9yZV9ib290X2d1YXJkKHZvaWQpOwogc3RhdGljIGludCBwbGF0Zm9ybV9wb3dlcl9pbnZva2UodWludDMyX3QgZmlkKSB7CiAgIGNvbnN0IGludDY0X3Qgc3RhdHVzID0gKGludDY0X3QpcHNjaShmaWQsIDApOwogICAvLyBBIGNvbXBsZXRlZCBQU0NJIHRyYW5zaXRpb24gbmV2ZXIgcmV0dXJucyB0byB0aGlzIGtlcm5lbC4KQEAgLTQ1LDggKzQ4LDEzIEBAIHN0YXRpYyBpbnQgcGxhdGZvcm1fcG93ZXJfaW52b2tlKHVpbnQzMl90IGZpZCkgewogc3RhdGljIGludCBwbGF0Zm9ybV9oYWx0X3Jlc3RhcnQodW5zaWduZWQgdHlwZSkgewogICBJT0xvZygiW3Bvd2VyXSBwbGF0Zm9ybSByZXF1ZXN0ICV1IG9mZj0lZCByZXNldD0lZFxuIiwgdHlwZSwKICAgICAgICAgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlKTsKLSAgcmV0dXJuIGJvb3RfcG93ZXJfZGlzcGF0Y2godHlwZSwgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlLAotICAgICAgICAgICAgICAgICAgICAgICAgICAgICBwbGF0Zm9ybV9wb3dlcl9pbnZva2UpOworICBpbnQgcmVsZWFzZWQgPSBib290X3Bvd2VyX25vcm1hbCh0eXBlLCBwbGF0Zm9ybV9vZmZfYXZhaWxhYmxlLCBwbGF0Zm9ybV9yZXNldF9hdmFpbGFibGUsIHBsYXRmb3JtX3RpbWVkKQorICAgICAgICAgICAgICAgICAmJiBwcmVwYXJlX25vcm1hbF9ib290KCk7CisgIGludCByZXN1bHQgPSBib290X3Bvd2VyX2Rpc3BhdGNoKHR5cGUsIHBsYXRmb3JtX29mZl9hdmFpbGFibGUsIHBsYXRmb3JtX3Jlc2V0X2F2YWlsYWJsZSwKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgcGxhdGZvcm1fcG93ZXJfaW52b2tlKTsKKyAgLy8gUFNDSSByZXR1cm5lZCB1bmV4cGVjdGVkbHkuIEtlZXAgRmFzdGJvb3QgYXZhaWxhYmxlIGZvciB0aGUgd2F0Y2hkb2cuCisgIGlmIChyZWxlYXNlZCkgcmVzdG9yZV9ib290X2d1YXJkKCk7CisgIHJldHVybiByZXN1bHQ7CiB9CiB2b2lkIGJvb3RfcmVzZXRfaW5zdGFsbF9wbGF0Zm9ybSh2b2lkKSB7CiAgIHBsYXRmb3JtX29mZl9hdmFpbGFibGUgPSAoaW50MzJfdClwc2NpKFBzY2lGZWF0dXJlcywgQm9vdFBvd2VyT2ZmKSA+PSAwOwpAQCAtMTE2LDggKzEyNCwzMSBAQCBpbnQgYm9vdF9yZXNldF9wcm9iZShjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgcmV0dXJuIHdyaXRhYmxlID8gMCA6IDE7CiB9CiAKLS8vIFdyaXRlcyAiYm9vdGxvYWRlciIgaW50byB0aGUgcmVib290LXJlYXNvbiBjZWxsIGFuZCB2ZXJpZmllcyBpdCwgd2l0aG91dCByZXN0YXJ0aW5nLiBEb25lIG9uY2UgZWFybHkgaW4gYW4gdW5hdHRlbmRlZCBydW4sIGl0IHNlbmRzIGV2ZXJ5Ci0vLyBsYXRlciByZXN0YXJ0IHRvIGZhc3Rib290OiB0aGUgdGltZWQgb25lIGJlbG93LCBhIHdhdGNoZG9nIGJpdGUsIG9yIGEgbG9uZyBwcmVzcyBvZiB0aGUgcG93ZXIga2V5LgorI2lmIGRlZmluZWQoWE5VX1RBUkdFVF9PU19PU1gpICYmIFhOVV9UQVJHRVRfT1NfT1NYCisvLyBSZXRhaW4gdGhlIHZhbGlkYXRlZCBlYXJseSBtYXBwaW5ncy4gTm8gYWxsb2NhdGlvbiBvciBWTSBtYXAgY2hhbmdlcyBpbiB0aGUKKy8vIGZpbmFsIHBsYXRmb3JtIGNhbGxiYWNrIGFmdGVyIGRyaXZlciBzaHV0ZG93bi4KK3N0YXRpYyBzdHJ1Y3QgcmVzZXRfbWFwcyBndWFyZDsKK3N0YXRpYyBpbnQgcHJlcGFyZV9ub3JtYWxfYm9vdCh2b2lkKSB7CisgIHVpbnQ4X3QgY3VycmVudCwgbmV4dCwgYWZ0ZXI7CisgIGlmICghZ3VhcmQuY2huIHx8IGd1YXJkLmYub3duZXIgIT0gZ3VhcmQuYS5lZSB8fAorICAgICAgYnJfcmVhZDgoZ3VhcmQub2JzLCAmZ3VhcmQuYSwgZ3VhcmQuZi5hcGlkLCBCUl9SRUJPT1RfQ0VMTCwgJmN1cnJlbnQpIHx8CisgICAgICAhYnJfbm9ybWFsX3ZhbHVlKGN1cnJlbnQsICZuZXh0KSkgcmV0dXJuIDA7CisgIGlmIChicl93cml0ZTgoZ3VhcmQuY2huLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCBuZXh0KSkgcmV0dXJuIDA7CisgIGlmIChicl9yZWFkOChndWFyZC5vYnMsICZndWFyZC5hLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCAmYWZ0ZXIpIHx8IGFmdGVyICE9IG5leHQpCisgICAgSU9Mb2coIltwb3dlcl0gbm9ybWFsIGJvb3QgcmVhc29uIG5vdCB2ZXJpZmllZFxuIik7CisgIGVsc2UKKyAgICBJT0xvZygiW3Bvd2VyXSBub3JtYWwgYm9vdCByZWFzb24gdmVyaWZpZWRcbiIpOworICByZXR1cm4gMTsKK30KK3N0YXRpYyB2b2lkIHJlc3RvcmVfYm9vdF9ndWFyZCh2b2lkKSB7CisgIHVpbnQ4X3QgY3VycmVudCwgYmVmb3JlLCBhZnRlcjsKKyAgaWYgKCFicl9yZWFkOChndWFyZC5vYnMsICZndWFyZC5hLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCAmY3VycmVudCkgJiYKKyAgICAgICEoY3VycmVudCAmIEJSX1JFQk9PVF9NQVNLKSkKKyAgICAodm9pZClicl9zZXRfYm9vdGxvYWRlcihndWFyZC5vYnMsIGd1YXJkLmNobiwgJmd1YXJkLmEsIGd1YXJkLmYuYXBpZCwgJmJlZm9yZSwgJmFmdGVyKTsKK30KKyNlbmRpZgorCisvLyBBcm0gRmFzdGJvb3QgZm9yIGZhdWx0cy4gT25seSBhbiBvcmRlcmx5IGRlc2t0b3AgcG93ZXIgdHJhbnNpdGlvbiByZWxlYXNlcyBpdC4KIGludCBib290X3Jlc2V0X21hcmtfYm9vdGxvYWRlcihjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgc3RydWN0IHJlc2V0X21hcHMgbTsKICAgdWludDhfdCBiZWZvcmUgPSAweGZmLCBhZnRlciA9IDB4ZmY7CkBAIC0xMjYsNiArMTU3LDE1IEBAIGludCBib290X3Jlc2V0X21hcmtfYm9vdGxvYWRlcihjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgaWYgKG0uZi5vd25lciAhPSBtLmEuZWUpIHtzbnByaW50Zih0ZXh0LCBjYXAsICJtYXJrIHJlZnVzZWQ6IGFwaWQgJWQgaXMgb3duZWQgYnkgRUUgJWQiLCBtLmYuYXBpZCwgbS5mLm93bmVyKTsgdW5tYXBfYWxsKCZtKTsgcmV0dXJuIDU7fQogICByYyA9IGJyX3NldF9ib290bG9hZGVyKG0ub2JzLCBtLmNobiwgJm0uYSwgbS5mLmFwaWQsICZiZWZvcmUsICZhZnRlcik7CiAgIHNucHJpbnRmKHRleHQsIGNhcCwgIm1hcms6IGNlbGwgJTAyeCAtPiAlMDJ4IHJjPSVkIiwgYmVmb3JlLCBhZnRlciwgcmMpOworI2lmIGRlZmluZWQoWE5VX1RBUkdFVF9PU19PU1gpICYmIFhOVV9UQVJHRVRfT1NfT1NYCisgIGlmICghcmMgJiYgIWd1YXJkLmNobikgeworICAgIFBFX3BhcnNlX2Jvb3RfYXJnbigiYXV0b3Jlc2V0IiwgJnBsYXRmb3JtX3RpbWVkLCBzaXplb2YgcGxhdGZvcm1fdGltZWQpOworICAgIGlmICghcGxhdGZvcm1fdGltZWQpIHsKKyAgICAgIGd1YXJkID0gbTsKKyAgICAgIHJldHVybiAwOworICAgIH0KKyAgfQorI2VuZGlmCiAgIHVubWFwX2FsbCgmbSk7CiAgIHJldHVybiByYyA/IDEwICsgcmMgOiAwOwogfQpkaWZmIC0tZ2l0IGEvcGFja2FnZS9Cb290UmVzZXRDb3JlLmggYi9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaAppbmRleCBkMGY2Y2FhLi5mNzNmY2NkIDEwMDY0NAotLS0gYS9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaAorKysgYi9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaApAQCAtNzIsNiArNzIsMTMgQEAgc3RhdGljIGlubGluZSBpbnQgYnJfd3JpdGU4KHZvbGF0aWxlIHVpbnQzMl90ICpjaG4sIGludCBhcGlkLCB1aW50OF90IGJ5dGVfYWRkciwKICAgY2hbQlJfQ01EIC8gNF0gPSBicl9jbWQoQlJfT1BfRVhUX1dSSVRFTCwgYnl0ZV9hZGRyLCAwKTsKICAgcmV0dXJuIGJyX3dhaXQoY2gpOwogfQorLy8gT25seSByZWxlYXNlIG91ciBib290bG9hZGVyIHJlcXVlc3QuIFByZXNlcnZlIHVucmVsYXRlZCByZWFzb25zIGFuZCBiaXQgMC4KK3N0YXRpYyBpbmxpbmUgaW50IGJyX25vcm1hbF92YWx1ZSh1aW50OF90IGN1cnJlbnQsIHVpbnQ4X3QgKm5leHQpIHsKKyAgaWYgKChjdXJyZW50ICYgQlJfUkVCT09UX01BU0spICE9IChCUl9SRUJPT1RfQk9PVExPQURFUiA8PCBCUl9SRUJPT1RfU0hJRlQpKSByZXR1cm4gMDsKKyAgKm5leHQgPSAodWludDhfdCkoY3VycmVudCAmIH5CUl9SRUJPT1RfTUFTSyk7CisgIHJldHVybiAxOworfQorCiAvLyBTZXRzIHRoZSByZWJvb3QtcmVhc29uIGNlbGwgdG8gImJvb3Rsb2FkZXIiLCBsZWF2aW5nIGJpdCAwLCBhbmQgcmVhZHMgaXQgYmFjay4gMCA9IHdyaXR0ZW4gYW5kIHZlcmlmaWVkLgogc3RhdGljIGlubGluZSBpbnQgYnJfc2V0X2Jvb3Rsb2FkZXIodm9sYXRpbGUgdWludDMyX3QgKm9icywgdm9sYXRpbGUgdWludDMyX3QgKmNobiwgY29uc3Qgc3RydWN0IGJyX2FyYml0ZXIgKmEsIGludCBhcGlkLCB1aW50OF90ICpiZWZvcmUsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB1aW50OF90ICphZnRlcikgewpkaWZmIC0tZ2l0IGEvcGFja2FnZS90ZXN0cy9ib290X3Bvd2VyX2hvc3QuYyBiL3BhY2thZ2UvdGVzdHMvYm9vdF9wb3dlcl9ob3N0LmMKaW5kZXggZWMxYjUyOC4uNDE1MmE0YSAxMDA2NDQKLS0tIGEvcGFja2FnZS90ZXN0cy9ib290X3Bvd2VyX2hvc3QuYworKysgYi9wYWNrYWdlL3Rlc3RzL2Jvb3RfcG93ZXJfaG9zdC5jCkBAIC04LDEwICs4LDIzIEBAIGVudW0gewogICBrUEVQYW5pY0RpYWdub3N0aWNzSW5Qcm9ncmVzcwogfTsKICNpbmNsdWRlICIuLi9Cb290UG93ZXIuaCIKKyNpbmNsdWRlICIuLi9Cb290UmVzZXRDb3JlLmgiCiBzdGF0aWMgdW5zaWduZWQgY2FsbHM7CiBzdGF0aWMgdWludDMyX3QgbGFzdDsKIHN0YXRpYyBpbnQgaW52b2tlKHVpbnQzMl90IGZpZCkgeyArK2NhbGxzOyBsYXN0ID0gZmlkOyByZXR1cm4gLTc7IH0KIGludCBtYWluKHZvaWQpIHsKKyAgZm9yICh1bnNpZ25lZCBiID0gMDsgYiA8IDI1NjsgYisrKSB7CisgICAgdWludDhfdCBuZXh0ID0gMHhmZjsKKyAgICBpbnQgY2xlYXIgPSBicl9ub3JtYWxfdmFsdWUoKHVpbnQ4X3QpYiwgJm5leHQpOworICAgIGFzc2VydChjbGVhciA9PSAoYiA9PSA0IHx8IGIgPT0gNSkpOworICAgIGFzc2VydChuZXh0ID09IChjbGVhciA/IChiICYgMSkgOiAweGZmKSk7CisgIH0KKyAgZm9yICh1bnNpZ25lZCB0ID0gMDsgdCA8IDMyOyB0KyspIHsKKyAgICBhc3NlcnQoIWJvb3RfcG93ZXJfbm9ybWFsKHQsIDEsIDEsIDYwKSk7CisgICAgYXNzZXJ0KCFib290X3Bvd2VyX25vcm1hbCh0LCAwLCAwLCAwKSk7CisgICAgYXNzZXJ0KGJvb3RfcG93ZXJfbm9ybWFsKHQsIDEsIDAsIDApID09ICh0ID09IGtQRUhhbHRDUFUgfHwgdCA9PSBrUEVVUFNEZWxheUhhbHRDUFUpKTsKKyAgICBhc3NlcnQoYm9vdF9wb3dlcl9ub3JtYWwodCwgMCwgMSwgMCkgPT0gKHQgPT0ga1BFUmVzdGFydENQVSkpOworICB9CiAgIGNvbnN0IHVuc2lnbmVkIG9mZltdID0ge2tQRUhhbHRDUFUsIGtQRVVQU0RlbGF5SGFsdENQVX07CiAgIGNvbnN0IHVuc2lnbmVkIHJlc2V0W10gPSB7a1BFUmVzdGFydENQVSwga1BFUGFuaWNSZXN0YXJ0Q1BVLCBrUEVQYW5pY1Jlc3RhcnRDUFVOb0NhbGxvdXRzfTsKICAgZm9yICh1bnNpZ25lZCBpID0gMDsgaSA8IHNpemVvZiBvZmYgLyBzaXplb2Ygb2ZmWzBdOyArK2kpIHsK'))
+          POWER1
+          printf '%s\n' "7e778aefc094ca5a2ec7eafd304d936c1971f08fe9685cacf6ea769aaf47bc84  $patch_file" | shasum -a 256 -c
+          git -C device apply --check "$patch_file"
+          git -C device apply "$patch_file"
+          clang -std=c11 -O2 device/package/tests/boot_power_host.c -o "$RUNNER_TEMP/power-test"
+          "$RUNNER_TEMP/power-test"
       - name: Apply author's compact panic diagnostic heading
         shell: bash
         run: |
@@ -177,7 +180,7 @@ jobs:
                  const u64 at = (u64)fp;
                  if (at < 0xfffffff000000000UL || (at & 15)) break;
           PATCH
-      - name: Download official inputs and prepare actual installation seed
+      - name: Download same official build inputs (no seed generation)
         working-directory: UniXNU
         shell: bash
         run: |
@@ -195,50 +198,54 @@ jobs:
           git -C "$dep" fetch --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
           git -C "$dep" checkout --detach FETCH_HEAD
           test "$(git -C "$dep" rev-parse HEAD)" = 95719d8a895bf8170851e9844d9b4092b1d2b6fe
-          python3 ../device/scripts/prepare-macos-install.py --reuse-policies
-          python3 - <<'PY'
-          import sys
-          from pathlib import Path
-          sys.path.insert(0,'drivers/DarwinBoot/Test')
-          import packed_ramdisk as p
-          seed=Path('out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr')
-          n,e=p.regions(seed.read_bytes())
-          assert n==96*1024**3 and e and e[0][0]==0 and bytes(e[0][1][32:36])==b'NXSB'
-          print('PASS real 96 GiB APFS install seed (private)')
-          PY
-      - name: Build boot and payload, keeping original signed root policies
-        working-directory: device
+          python3 ../device/scripts/extract-files.py --device ../device
+          python3 ../device/drivers/Ath12kWifi/tools/fetch-sources.py
+      - name: Bind exact original APFS Data UUID and build kernel only
+        working-directory: UniXNU
         shell: bash
+        env:
+          POWER1_DATA_UUID: ${{ secrets.POWER1_DATA_UUID }}
         run: |
           set -euo pipefail
-          scripts/package.sh --os macos-27 --uefi ../uefi-sheng
-          git diff --exit-code -- scripts/policies/macos-27.3-26C5035r
+          umask 077
+          python3 - <<'PYCODE'
+          import os, pathlib, re, uuid
+          identity=str(uuid.UUID(os.environ['POWER1_DATA_UUID'])).upper()
+          print('::add-mask::'+identity)
+          print('::add-mask::'+identity.lower())
+          path=pathlib.Path('out/sheng/macos-27.3-26C5035r/sheng_macos/.config')
+          text,count=re.subn(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=.*$',f'CONFIG_XNU_OWNER_DATA_VOLUME_UUID="{identity}"',path.read_text(),flags=re.M)
+          assert count==1
+          path.write_text(text)
+          print('PASS exact UUID binding (same operation as runtime.bind_seed)')
+          PYCODE
+          ./unixnu kernel -D ../device --os macos-27 --uefi ../uefi-sheng
+          python3 - <<'PYCODE'
+          import os, pathlib, uuid
+          target=pathlib.Path('out/sheng/macos-27.3-26C5035r/sheng_macos')
+          k=target/'kernel/kernel.macho'
+          identity=str(uuid.UUID(os.environ['POWER1_DATA_UUID'])).upper()
+          assert identity.encode()+b'\0' in k.read_bytes()
+          p=target/'tree/build/sheng-source-storage/root-policies.bin'
+          assert p.read_bytes()[:8]==b'VROOTB01'
+          assert not (target/'runtime/data.dbr').exists()
+          print('PASS kernel UUID and root policy bundle; no Data seed generated')
+          PYCODE
+          git -C ../device diff --exit-code -- scripts/policies/macos-27.3-26C5035r
       - name: Validate candidate structure and encrypt output locally to the owner's public certificate
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           target=UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
-          python3 - "$target" <<'PY'
-          import sys,struct
-          from pathlib import Path
-          target=Path(sys.argv[1])
-          for rel in ('boot/boot.img','payload/payload.img','kernel/kernel.macho','runtime/data.dbr','package.manifest.json'):
-              assert (target/rel).is_file() and (target/rel).stat().st_size>32, rel
-          boot=(target/'boot/boot.img').read_bytes()
-          assert boot[:8]==b'ANDROID!' and struct.unpack_from('<I',boot,40)[0]==0
-          assert struct.unpack_from('<I',boot,16)[0]>0
-          print('PASS v0 boot and matching payload present; require local v4 repack and device-specific safety review')
-          PY
           stage="$RUNNER_TEMP/private-stage"
           mkdir -p "$stage"
-          for rel in boot/boot.img payload/payload.img kernel/kernel.macho runtime/data.dbr package.manifest.json; do
-            mkdir -p "$stage/$(dirname "$rel")"
-            cp "$target/$rel" "$stage/$rel"
-          done
-          cp "$RUNNER_TEMP/install-identity.txt" "$stage/install-identity.txt"
-          ( cd "$stage"; find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS )
-          tar -C "$stage" -cf "$RUNNER_TEMP/author-private.tar" .
+          cp "$target/kernel/kernel.macho" "$stage/kernel.macho"
+          cp "$target/tree/build/sheng-source-storage/root-policies.bin" "$stage/root-policies.bin"
+          test -s "$stage/kernel.macho"
+          test -s "$stage/root-policies.bin"
+          ( cd "$stage"; shasum -a 256 kernel.macho root-policies.bin > SHA256SUMS )
+          tar -C "$stage" -cf "$RUNNER_TEMP/author-private.tar" kernel.macho root-policies.bin SHA256SUMS
           cat > "$RUNNER_TEMP/recipient.pem" <<'CERTIFICATE'
           -----BEGIN CERTIFICATE-----
           MIIEHTCCAoWgAwIBAgIUUMJ8P2x8jcMoC0P43dRWZs/rPWEwDQYJKoZIhvcNAQEL
@@ -275,7 +282,7 @@ jobs:
       - name: Upload only encrypted candidate
         uses: actions/upload-artifact@v4
         with:
-          name: sheng-author-8gb-encrypted-candidate
+          name: sheng-power1-encrypted-kernel
           path: |
             ${{ runner.temp }}/author-boot.cms
             ${{ runner.temp }}/author-boot.cms.sha256
