@@ -80,6 +80,35 @@ jobs:
             echo "LLD_PREFIX=/opt/local/libexec/llvm-22"
             echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
           } >> "$GITHUB_ENV"
+      - name: Adapt legacy Homebrew LLVM lookup to tested MacPorts prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          real_brew="$(command -v brew)"
+          test -x "$real_brew"
+          prefix=/opt/local/libexec/llvm-22
+          for t in llvm-objcopy llvm-config llvm-objdump llvm-nm; do test -x "$prefix/bin/$t"; done
+          wrapper="$RUNNER_TEMP/author-build-path"
+          mkdir -p "$wrapper"
+          cat > "$wrapper/brew" <<'WRAPPER'
+          #!/bin/bash
+          if [[ $# == 2 && "$1" == --prefix && "$2" == llvm ]]; then
+            printf '%s\n' "$SHENG_LLVM_PREFIX"
+            exit 0
+          fi
+          exec "$REAL_BREW" "$@"
+          WRAPPER
+          chmod u+x "$wrapper/brew"
+          export REAL_BREW="$real_brew" SHENG_LLVM_PREFIX="$prefix"
+          export PATH="$wrapper:$PATH"
+          test "$(brew --prefix llvm)" = "$prefix"
+          test "$(brew --version | head -1)" = "$("$real_brew" --version | head -1)"
+          "$(brew --prefix llvm)/bin/llvm-objcopy" --version | grep -F '22.1.8'
+          {
+            echo "REAL_BREW=$REAL_BREW"
+            echo "SHENG_LLVM_PREFIX=$SHENG_LLVM_PREFIX"
+          } >> "$GITHUB_ENV"
+          echo "$wrapper" >> "$GITHUB_PATH"
       - name: Configure fixed 8GiB baseline and 96GiB Data
         shell: bash
         run: |
