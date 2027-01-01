@@ -1,16 +1,45 @@
-name: Author route Intel signed MacPorts toolchain
+name: Author route sheng 8GiB boot candidate (encrypted output)
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  preflight:
+  build:
     runs-on: macos-26-intel
-    timeout-minutes: 40
+    timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      UNIXNU_IPSW_JOBS: '8'
+      RUSTUP_TOOLCHAIN: '1.98.0'
+      CARGO_TARGET_ARM64E_APPLE_DARWIN_RUSTFLAGS: '-Cllvm-args=-enable-machine-outliner=never'
+      PYTHONDONTWRITEBYTECODE: '1'
     steps:
-      - name: Install verified binary-only MacPorts LLVM 22 on disposable runner
+      - name: Check out author's fixed open-source revisions
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: 632d260efe314b07a481d260367b4d4984a2c4b2
+          path: device
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 46e733132a52b16fb92f12802cfbe244814e6f2b
+          path: UniXNU
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-sheng
+          ref: 4e782bdcb040f3e5b1754b7f11f28a75e1a98871
+          path: uefi-sheng
+          submodules: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install tested signed binary toolchain
         shell: bash
         run: |
           set -euo pipefail
@@ -22,33 +51,160 @@ jobs:
           printf '%s\n' "588f14ccd3c6199559a070a80e6cddd6871721a08cc434775bf54378fd667910  $work/macports.pkg" | shasum -a 256 -c
           pkgutil --check-signature "$work/macports.pkg"
           sudo -n installer -pkg "$work/macports.pkg" -target /
-          test -x /opt/local/bin/port
           sudo -n /opt/local/bin/port -N selfupdate
-          sudo -n /opt/local/bin/port -N -b install llvm-22 clang-22
-          /opt/local/bin/port installed llvm-22 clang-22
+          sudo -n /opt/local/bin/port -N -b install llvm-22 clang-22 dtc mtools glslang shaderc spirv-tools bison pkgconfig unifdef openssl3 zstd
           tools=/opt/local/libexec/llvm-22/bin
-          for t in clang lld-link llvm-lib llvm-rc llvm-ar llvm-objcopy llvm-nm llvm-as llvm-readobj; do
-            test -x "$tools/$t"
-            echo "$t: $tools/$t"
-          done
-          "$tools/clang" --version
-          "$tools/lld-link" --version
-          printf '%s\n' 'void efi_main(void) {}' > "$work/probe.c"
-          "$tools/clang" --target=aarch64-pc-windows-msvc -ffreestanding -c "$work/probe.c" -o "$work/probe.obj"
-          "$tools/lld-link" /machine:arm64 /subsystem:efi_application /entry:efi_main /nodefaultlib /out:"$work/probe.efi" "$work/probe.obj"
-          "$tools/llvm-readobj" --file-headers "$work/probe.efi"
-          file "$work/probe.efi"
-          echo 'PASS ARM64 EFI cross-link with LLVM 22'
-      - name: Test remaining open-source dependencies
+          for t in clang lld-link llvm-lib llvm-rc llvm-ar llvm-objcopy llvm-nm llvm-as llvm-readobj; do test -x "$tools/$t"; done
+          "$tools/clang" --version | grep -F '22.1.8'
+          "$tools/lld-link" --version | grep -F '22.1.8'
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          rustup run 1.98.0 rustc --version
+          mkdir -p "$RUNNER_TEMP/ipsw-tools"
+          curl --fail --location --silent --show-error --retry 2 'https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_x86_64.tar.gz' -o "$work/ipsw.tar.gz"
+          printf '%s\n' "8aee35509bc6798878433923006f846156e83046a12965e37946c3c333e55ec1  $work/ipsw.tar.gz" | shasum -a 256 -c
+          tar -xzf "$work/ipsw.tar.gz" -C "$RUNNER_TEMP/ipsw-tools"
+          test -x "$RUNNER_TEMP/ipsw-tools/ipsw"
+          "$RUNNER_TEMP/ipsw-tools/ipsw" version
+          python3 -m venv "$RUNNER_TEMP/sheng-venv"
+          "$RUNNER_TEMP/sheng-venv/bin/python" -m pip install -r UniXNU/scripts/requirements-adreno-compiler.txt
+          {
+            echo /opt/local/bin
+            echo "$tools"
+            echo "$HOME/.cargo/bin"
+            echo "$RUNNER_TEMP/ipsw-tools"
+            echo "$RUNNER_TEMP/sheng-venv/bin"
+          } >> "$GITHUB_PATH"
+          {
+            echo "CLANG_BIN=$tools/"
+            echo "LLVM_PREFIX=/opt/local/libexec/llvm-22"
+            echo "LLD_PREFIX=/opt/local/libexec/llvm-22"
+            echo "PKG_CONFIG_PATH=/opt/local/lib/pkgconfig:/opt/local/share/pkgconfig"
+          } >> "$GITHUB_ENV"
+      - name: Configure fixed 8GiB baseline and 96GiB Data
         shell: bash
         run: |
           set -euo pipefail
-          sudo -n /opt/local/bin/port -N -b install dtc mtools glslang shaderc spirv-tools bison pkgconfig unifdef openssl3 zstd
-          export PATH="/opt/local/bin:/opt/local/sbin:/opt/local/libexec/llvm-22/bin:$PATH"
-          for t in dtc mformat mcopy glslangValidator glslc spirv-as bison pkg-config unifdef zstd; do
-            command -v "$t"
+          test "$(git -C device rev-parse HEAD)" = 632d260efe314b07a481d260367b4d4984a2c4b2
+          test "$(git -C UniXNU rev-parse HEAD)" = 46e733132a52b16fb92f12802cfbe244814e6f2b
+          test "$(git -C UniXNU/drivers/DarwinBoot rev-parse HEAD)" = 59fcf5d493a579d1a8a81b758a06686ff23f3910
+          test "$(git -C device/drivers/Ath12kWifi rev-parse HEAD)" = 61c3fac122ccfdc54c4adc70eae93c545918928c
+          test "$(git -C uefi-sheng rev-parse HEAD)" = 4e782bdcb040f3e5b1754b7f11f28a75e1a98871
+          python3 - <<'PY'
+          from pathlib import Path
+          import tomllib
+          p=Path('device/board.toml')
+          s=p.read_text()
+          assert s.count('"last_lba" = 64007162')==1 and s.count('"data_gib" = 210')==1
+          s=s.replace('"last_lba" = 64007162','"last_lba" = 35171071').replace('"data_gib" = 210','"data_gib" = 96')
+          b=tomllib.loads(s)
+          assert b['userdata']=={**b['userdata'],'first_lba':3094592,'last_lba':35171071,'lba_bytes':4096}
+          assert b['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib']==96
+          p.write_text(s)
+          PY
+          # Base UEFI is explicitly the original 8 GiB path; do not apply the author's 12 GiB or power patches.
+          # The author's outliner-disable flag is used; PAC checking remains fail closed.
+          umask 077
+          python3 - <<'PY'
+          import os,secrets,pathlib
+          seed=format(1+secrets.randbelow(0xffffffff),'08x')
+          password=secrets.token_hex(16)
+          print('::add-mask::'+seed)
+          print('::add-mask::'+password)
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              f.write('UNIXNU_UNIQUE_CHIP_ID='+seed+'\nUNIXNU_LAB_PASSWORD='+password+'\n')
+          pathlib.Path(os.environ['RUNNER_TEMP'],'install-identity.txt').write_text('platform_seed='+seed+'\nusername=unixnu\npassword='+password+'\n')
+          PY
+      - name: Download official inputs and prepare actual installation seed
+        working-directory: UniXNU
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./unixnu defconfig sheng_macos_defconfig -D ../device --os macos-27
+          ./unixnu fetch --os macos-27
+          python3 ../device/scripts/prepare-macos-install.py --reuse-policies
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'drivers/DarwinBoot/Test')
+          import packed_ramdisk as p
+          seed=Path('out/sheng/macos-27.3-26C5035r/sheng_macos/runtime/data.dbr')
+          n,e=p.regions(seed.read_bytes())
+          assert n==96*1024**3 and e and e[0][0]==0 and bytes(e[0][1][32:36])==b'NXSB'
+          print('PASS real 96 GiB APFS install seed (private)')
+          PY
+      - name: Build boot and payload, keeping original signed root policies
+        working-directory: device
+        shell: bash
+        run: |
+          set -euo pipefail
+          scripts/package.sh --os macos-27 --uefi ../uefi-sheng
+          git diff --exit-code -- scripts/policies/macos-27.3-26C5035r
+      - name: Validate candidate structure and encrypt output locally to the owner's public certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          target=UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
+          python3 - "$target" <<'PY'
+          import sys,struct
+          from pathlib import Path
+          target=Path(sys.argv[1])
+          for rel in ('boot/boot.img','payload/payload.img','kernel/kernel.macho','runtime/data.dbr','package.manifest.json'):
+              assert (target/rel).is_file() and (target/rel).stat().st_size>32, rel
+          boot=(target/'boot/boot.img').read_bytes()
+          assert boot[:8]==b'ANDROID!' and struct.unpack_from('<I',boot,40)[0]==0
+          assert struct.unpack_from('<I',boot,16)[0]>0
+          print('PASS v0 boot and matching payload present; require local v4 repack and device-specific safety review')
+          PY
+          stage="$RUNNER_TEMP/private-stage"
+          mkdir -p "$stage"
+          for rel in boot/boot.img payload/payload.img kernel/kernel.macho runtime/data.dbr package.manifest.json; do
+            mkdir -p "$stage/$(dirname "$rel")"
+            cp "$target/$rel" "$stage/$rel"
           done
-          rustup toolchain install 1.98.0 --profile minimal --component rust-src
-          rustup run 1.98.0 rustc --version
-          xcrun --sdk iphoneos --show-sdk-version
-          df -h .
+          cp "$RUNNER_TEMP/install-identity.txt" "$stage/install-identity.txt"
+          ( cd "$stage"; find . -type f ! -name SHA256SUMS -print | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS )
+          tar -C "$stage" -cf "$RUNNER_TEMP/author-private.tar" .
+          cat > "$RUNNER_TEMP/recipient.pem" <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIEHTCCAoWgAwIBAgIUUMJ8P2x8jcMoC0P43dRWZs/rPWEwDQYJKoZIhvcNAQEL
+          BQAwHjEcMBoGA1UEAwwTc2hlbmctb2ZmbGluZS1idWlsZDAeFw0yNzAxMDExNDA3
+          MDBaFw0yNzAxMzExNDA3MDBaMB4xHDAaBgNVBAMME3NoZW5nLW9mZmxpbmUtYnVp
+          bGQwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQDKelaPzLvJWnwDr/V+
+          Ihieg0c41Hc4zwO9gEVewDg1Y3Yb1q/LF5dsqbZznZ9WD/rxe7JYbKx93auza2ec
+          NWwfub42PGLk2lLxutyzjBfMuab+vqA60MogUkHStSSqK84qGr2zZQCgzx2YBgVh
+          Uu1rTYsUMHRvhg+37FJrATCa68oFUeFpMz+6C+Oyq+CNCf3lRGvifDFd4mEQJ/4v
+          76wRDJLuEajZFputkicBlWqr/fwpOMej81uNcyC2whhaT7CUMoK1Ifgo9V5mfKgi
+          BOGgVRIJzyseXBx+bFRxA6vWg3j0jQQuy2B02v/XogzLZ4hcsP8CCMM+E2i1jly+
+          2O6mVg5RMmYNcnltkW1AMaqsZ2AeL6Rl37RxG+V5fSHbpUNcPEZtiMMq3v5JPJO9
+          /IzTMVtdjNTypt9nHd++heD6ySN2LyU3ukuVd7u7mhbR0LdcifnFMHxzTlEdvTbm
+          SGdUghp76JzcS1xPMJnCnpbCevlIYi2lsTS7vlPTrZHdxpsCAwEAAaNTMFEwHQYD
+          VR0OBBYEFJAjBlutLPHu6zF1rKYOgQM6+fcVMB8GA1UdIwQYMBaAFJAjBlutLPHu
+          6zF1rKYOgQM6+fcVMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGB
+          AFcUwQBQouz3B09JU+VYettfcovbB8erl9nVYY5tmYQlZSDZp5PHNWoJISk8e+WL
+          nJAsj7ULJK3ZFrfkJ7/Jhq8SGukJ8JFY9FgcrqomaNrMfpBi12gJKnKNt6qj+QRb
+          lcNcke7yy9PqAhaaxfhYldXH/Wgqonb1p1A1l5w0e5IUIyN2tfmYGDUogjZP8NLj
+          6grV9fedaHwKhA63PQjFm3oluhiT8Aw+oHyEgM04Ozwxwwa/tsLsoMDb10V47bme
+          wpgWGrRLLW9DrqpYqaYn2Fu/NgcOAWU2w/qT12V6ADSVGBFyjgShUjB0Nn7k28Oo
+          +CtDZdVWkHzEMPRx6t8QGedM9Or/YbN66ZTDqOILOYpBxx2eQdjzSkElw0O7tw/H
+          kmvz+ngo10Mp3yiKDrXIsmFOIBHt81CCLZ+MnFkz0oKgJDI6+Nv7/OsKt+g+QNXp
+          Zqr1N7ljgmXo5GM9HuEgKoLG003/kL+dby/FiOE8jfwBbntBOhrBLSftV9YMBGmb
+          Og==
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          openssl_bin=/opt/local/libexec/openssl3/bin/openssl
+          if [ ! -x "$openssl_bin" ]; then openssl_bin=/opt/local/bin/openssl; fi
+          "$openssl_bin" version | grep '^OpenSSL 3\.'
+          "$openssl_bin" cms -encrypt -aes-256-gcm -binary -outform DER -in "$RUNNER_TEMP/author-private.tar" -out "$RUNNER_TEMP/author-boot.cms" -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          test -s "$RUNNER_TEMP/author-boot.cms"
+          ( cd "$RUNNER_TEMP"; shasum -a 256 author-boot.cms > author-boot.cms.sha256 )
+      - name: Upload only encrypted candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: sheng-author-8gb-encrypted-candidate
+          path: |
+            ${{ runner.temp }}/author-boot.cms
+            ${{ runner.temp }}/author-boot.cms.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
