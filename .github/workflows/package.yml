@@ -6,7 +6,7 @@ permissions:
 jobs:
   preflight:
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
@@ -31,19 +31,31 @@ jobs:
           file "$work/probe.o"
           xcrun --sdk iphoneos clang -arch arm64e -c "$work/probe.c" -o "$work/ios.o"
           file "$work/ios.o"
-          command -v hdiutil
-          command -v diskutil
-          hdiutil create -size 512m -layout NONE -fs APFS -volname Preflight -type SPARSE "$work/preflight" >/dev/null
-          hdiutil resize -size 1g "$work/preflight.sparseimage"
-          hdiutil imageinfo "$work/preflight.sparseimage"
+      - name: Validate the author's exact APFS seed growth on scratch data
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'sudo -n rm -rf "$work"' EXIT
+          mkdir -p "$work/core/scripts" "$work/core/drivers/DarwinBoot/Test"
+          curl --fail --silent --show-error --location --retry 2 https://raw.githubusercontent.com/UniXNU/UniXNU/46e733132a52b16fb92f12802cfbe244814e6f2b/scripts/seed-data-grow.py -o "$work/core/scripts/seed-data-grow.py"
+          curl --fail --silent --show-error --location --retry 2 https://raw.githubusercontent.com/UniXNU/DarwinBoot/59fcf5d493a579d1a8a81b758a06686ff23f3910/Test/packed_ramdisk.py -o "$work/core/drivers/DarwinBoot/Test/packed_ramdisk.py"
+          cd "$work"
+          printf '%s\n' 'f9caab5325a6146a18e1d2913e1f16c248ec601a07a2621ac2d51e1473526916  core/scripts/seed-data-grow.py' 'efb5fac21ae94dcb1aecd47da2b73a7112b487e43692ac6396858552d27a0e48  core/drivers/DarwinBoot/Test/packed_ramdisk.py' | shasum -a 256 -c
+          hdiutil create -size 512m -layout NONE -fs APFS -volname Scratch -type UDTO "$work/base.cdr"
+          PYTHONPATH="$work/core/drivers/DarwinBoot/Test" python3 -B -c 'import packed_ramdisk as p; from pathlib import Path; print(p.pack(Path("base.cdr"),Path("base.dbr")))'
+          sudo -n "$(command -v python3)" -B "$work/core/scripts/seed-data-grow.py" --gib 96 "$work/base.dbr" "$work/grown.dbr"
+          sudo -n chmod a+r "$work/grown.dbr"
+          PYTHONPATH="$work/core/drivers/DarwinBoot/Test" python3 -B -c 'import packed_ramdisk as p; from pathlib import Path; n,e=p.regions(Path("grown.dbr").read_bytes()); assert n==96*1024**3 and e and e[0][0]==0 and bytes(e[0][1][32:36])==b"NXSB"; print("PASS exact 96 GiB synthetic APFS seed")'
       - name: Check dependency availability without installing
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
           brew --version
           for p in llvm@22 lld@22 llvm lld; do
             echo "== $p =="
-            brew info --json=v2 "$p" | python3 -c 'import json,sys; f=json.load(sys.stdin)["formulae"][0]; print("version:",f["versions"]["stable"]); print("bottle platforms:",sorted(f.get("bottle",{}).get("stable",{}).get("files",{})))'
+            brew info --json=v2 "$p" | python3 -c 'import json,sys; f=json.load(sys.stdin)["formulae"][0]; print("version:",f["versions"]["stable"]); print("bottle platforms:",sorted(f.get("bottle",{}).get("stable",{}).get("files",{})))' || echo "UNAVAILABLE $p"
           done
           command -v rustup || true
           command -v ipsw || true
