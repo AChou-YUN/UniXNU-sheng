@@ -1,4 +1,4 @@
-name: Author power1 sheng 8GiB kernel only (encrypted output)
+name: Sheng dual-menu UEFI-only compatibility experiment
 on:
   workflow_dispatch:
 permissions:
@@ -6,7 +6,7 @@ permissions:
 jobs:
   build:
     runs-on: macos-26-intel
-    timeout-minutes: 180
+    timeout-minutes: 100
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       UNIXNU_IPSW_JOBS: '8'
@@ -109,145 +109,72 @@ jobs:
             echo "SHENG_LLVM_PREFIX=$SHENG_LLVM_PREFIX"
           } >> "$GITHUB_ENV"
           echo "$wrapper" >> "$GITHUB_PATH"
-      - name: Configure fixed 8GiB baseline and 96GiB Data
+      - name: Check pins and isolate the two community UEFI switches
         shell: bash
         run: |
           set -euo pipefail
           test "$(git -C device rev-parse HEAD)" = 632d260efe314b07a481d260367b4d4984a2c4b2
           test "$(git -C UniXNU rev-parse HEAD)" = 46e733132a52b16fb92f12802cfbe244814e6f2b
           test "$(git -C UniXNU/drivers/DarwinBoot rev-parse HEAD)" = 59fcf5d493a579d1a8a81b758a06686ff23f3910
-          test "$(git -C device/drivers/Ath12kWifi rev-parse HEAD)" = 61c3fac122ccfdc54c4adc70eae93c545918928c
           test "$(git -C uefi-sheng rev-parse HEAD)" = 4e782bdcb040f3e5b1754b7f11f28a75e1a98871
           python3 - <<'PY'
-          from pathlib import Path
           import tomllib
+          from pathlib import Path
           p=Path('device/board.toml')
-          s=p.read_text()
-          assert s.count('"last_lba" = 64007162')==1 and s.count('"data_gib" = 210')==1
-          s=s.replace('"last_lba" = 64007162','"last_lba" = 35171071').replace('"data_gib" = 210','"data_gib" = 96')
-          b=tomllib.loads(s)
-          assert b['userdata']=={**b['userdata'],'first_lba':3094592,'last_lba':35171071,'lba_bytes':4096}
-          assert b['os_overrides']['macos-27.3-26C5035r']['payload']['runtime']['data_gib']==96
+          a=p.read_text()
+          before=tomllib.loads(a)
+          s=a
+          for k in ('ENABLE_SECUREBOOT','SHENG_BOOT_GUARD'):
+              find=f'"{k}" = "1"'
+              assert s.count(find)==1
+              s=s.replace(find,f'"{k}" = "0"')
+          after=tomllib.loads(s)
+          before['firmware']['defines'].update(ENABLE_SECUREBOOT='0',SHENG_BOOT_GUARD='0')
+          assert before==after
           p.write_text(s)
           PY
-          # No initialization, password, platform seed, or Data seed is generated here.
-      - name: Apply exact YF-97 power1 experimental patch
-        shell: bash
-        run: |
-          set -euo pipefail
-          patch_file="$RUNNER_TEMP/sheng-power-experimental.patch"
-          python3 - "$patch_file" <<'POWER1'
-          import base64, pathlib, sys
-          pathlib.Path(sys.argv[1]).write_bytes(base64.b64decode(
-          'ZGlmZiAtLWdpdCBhL3BhY2thZ2UvQm9vdFBvd2VyLmggYi9wYWNrYWdlL0Jvb3RQb3dlci5oCmluZGV4IDQ1ZDc4ZTIuLmEyNjc1MzEgMTAwNjQ0Ci0tLSBhL3BhY2thZ2UvQm9vdFBvd2VyLmgKKysrIGIvcGFja2FnZS9Cb290UG93ZXIuaApAQCAtNSw2ICs1LDEzIEBACiAKIGVudW0geyBCb290UG93ZXJPZmYgPSAweDg0MDAwMDA4dSwgQm9vdFBvd2VyUmVzZXQgPSAweDg0MDAwMDA5dSB9OwogCisvKiBMZWF2ZSB0aGUgcmVjb3ZlcnkgcmVhc29uIGFybWVkIGZvciBwYW5pY3MgYW5kIHVuYXR0ZW5kZWQgdGVzdCBydW5zLiAqLworc3RhdGljIGlubGluZSBpbnQgYm9vdF9wb3dlcl9ub3JtYWwodW5zaWduZWQgdHlwZSwgaW50IG9mZiwgaW50IHJlc2V0LCB1bnNpZ25lZCB0aW1lZCkgeworICBpZiAodGltZWQpIHJldHVybiAwOworICByZXR1cm4gKCh0eXBlID09IGtQRUhhbHRDUFUgfHwgdHlwZSA9PSBrUEVVUFNEZWxheUhhbHRDUFUpICYmIG9mZikgfHwKKyAgICAgICAgICh0eXBlID09IGtQRVJlc3RhcnRDUFUgJiYgcmVzZXQpOworfQorCiAvKiBOb3RpZmljYXRpb25zIG11c3Qgbm90IGlzc3VlIGEgZmlybXdhcmUgdHJhbnNpdGlvbi4gVGhlIHBsYXRmb3JtIGNhbGxzIHRoaXMKICAqIG9ubHkgYWZ0ZXIgWE5VIGhhcyBzeW5jaHJvbml6ZWQgZmlsZXN5c3RlbXMgYW5kIGNvbXBsZXRlZCBkcml2ZXIgc2h1dGRvd24uICovCiBzdGF0aWMgaW50IGJvb3RfcG93ZXJfZGlzcGF0Y2godW5zaWduZWQgdHlwZSwgaW50IG9mZl9hdmFpbGFibGUsIGludCByZXNldF9hdmFpbGFibGUsCmRpZmYgLS1naXQgYS9wYWNrYWdlL0Jvb3RSZXNldC5jIGIvcGFja2FnZS9Cb290UmVzZXQuYwppbmRleCA0MDA5NDk2Li41MjljZTZmIDEwMDY0NAotLS0gYS9wYWNrYWdlL0Jvb3RSZXNldC5jCisrKyBiL3BhY2thZ2UvQm9vdFJlc2V0LmMKQEAgLTM2LDYgKzM2LDkgQEAgc3RhdGljIHVpbnQ2NF90IHBzY2kodWludDY0X3QgZmlkLCB1aW50NjRfdCBhMSkgewogCiAjaWYgZGVmaW5lZChYTlVfVEFSR0VUX09TX09TWCkgJiYgWE5VX1RBUkdFVF9PU19PU1gKIHN0YXRpYyBpbnQgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlOworc3RhdGljIHVuc2lnbmVkIHBsYXRmb3JtX3RpbWVkOworc3RhdGljIGludCBwcmVwYXJlX25vcm1hbF9ib290KHZvaWQpOworc3RhdGljIHZvaWQgcmVzdG9yZV9ib290X2d1YXJkKHZvaWQpOwogc3RhdGljIGludCBwbGF0Zm9ybV9wb3dlcl9pbnZva2UodWludDMyX3QgZmlkKSB7CiAgIGNvbnN0IGludDY0X3Qgc3RhdHVzID0gKGludDY0X3QpcHNjaShmaWQsIDApOwogICAvLyBBIGNvbXBsZXRlZCBQU0NJIHRyYW5zaXRpb24gbmV2ZXIgcmV0dXJucyB0byB0aGlzIGtlcm5lbC4KQEAgLTQ1LDggKzQ4LDEzIEBAIHN0YXRpYyBpbnQgcGxhdGZvcm1fcG93ZXJfaW52b2tlKHVpbnQzMl90IGZpZCkgewogc3RhdGljIGludCBwbGF0Zm9ybV9oYWx0X3Jlc3RhcnQodW5zaWduZWQgdHlwZSkgewogICBJT0xvZygiW3Bvd2VyXSBwbGF0Zm9ybSByZXF1ZXN0ICV1IG9mZj0lZCByZXNldD0lZFxuIiwgdHlwZSwKICAgICAgICAgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlKTsKLSAgcmV0dXJuIGJvb3RfcG93ZXJfZGlzcGF0Y2godHlwZSwgcGxhdGZvcm1fb2ZmX2F2YWlsYWJsZSwgcGxhdGZvcm1fcmVzZXRfYXZhaWxhYmxlLAotICAgICAgICAgICAgICAgICAgICAgICAgICAgICBwbGF0Zm9ybV9wb3dlcl9pbnZva2UpOworICBpbnQgcmVsZWFzZWQgPSBib290X3Bvd2VyX25vcm1hbCh0eXBlLCBwbGF0Zm9ybV9vZmZfYXZhaWxhYmxlLCBwbGF0Zm9ybV9yZXNldF9hdmFpbGFibGUsIHBsYXRmb3JtX3RpbWVkKQorICAgICAgICAgICAgICAgICAmJiBwcmVwYXJlX25vcm1hbF9ib290KCk7CisgIGludCByZXN1bHQgPSBib290X3Bvd2VyX2Rpc3BhdGNoKHR5cGUsIHBsYXRmb3JtX29mZl9hdmFpbGFibGUsIHBsYXRmb3JtX3Jlc2V0X2F2YWlsYWJsZSwKKyAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgcGxhdGZvcm1fcG93ZXJfaW52b2tlKTsKKyAgLy8gUFNDSSByZXR1cm5lZCB1bmV4cGVjdGVkbHkuIEtlZXAgRmFzdGJvb3QgYXZhaWxhYmxlIGZvciB0aGUgd2F0Y2hkb2cuCisgIGlmIChyZWxlYXNlZCkgcmVzdG9yZV9ib290X2d1YXJkKCk7CisgIHJldHVybiByZXN1bHQ7CiB9CiB2b2lkIGJvb3RfcmVzZXRfaW5zdGFsbF9wbGF0Zm9ybSh2b2lkKSB7CiAgIHBsYXRmb3JtX29mZl9hdmFpbGFibGUgPSAoaW50MzJfdClwc2NpKFBzY2lGZWF0dXJlcywgQm9vdFBvd2VyT2ZmKSA+PSAwOwpAQCAtMTE2LDggKzEyNCwzMSBAQCBpbnQgYm9vdF9yZXNldF9wcm9iZShjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgcmV0dXJuIHdyaXRhYmxlID8gMCA6IDE7CiB9CiAKLS8vIFdyaXRlcyAiYm9vdGxvYWRlciIgaW50byB0aGUgcmVib290LXJlYXNvbiBjZWxsIGFuZCB2ZXJpZmllcyBpdCwgd2l0aG91dCByZXN0YXJ0aW5nLiBEb25lIG9uY2UgZWFybHkgaW4gYW4gdW5hdHRlbmRlZCBydW4sIGl0IHNlbmRzIGV2ZXJ5Ci0vLyBsYXRlciByZXN0YXJ0IHRvIGZhc3Rib290OiB0aGUgdGltZWQgb25lIGJlbG93LCBhIHdhdGNoZG9nIGJpdGUsIG9yIGEgbG9uZyBwcmVzcyBvZiB0aGUgcG93ZXIga2V5LgorI2lmIGRlZmluZWQoWE5VX1RBUkdFVF9PU19PU1gpICYmIFhOVV9UQVJHRVRfT1NfT1NYCisvLyBSZXRhaW4gdGhlIHZhbGlkYXRlZCBlYXJseSBtYXBwaW5ncy4gTm8gYWxsb2NhdGlvbiBvciBWTSBtYXAgY2hhbmdlcyBpbiB0aGUKKy8vIGZpbmFsIHBsYXRmb3JtIGNhbGxiYWNrIGFmdGVyIGRyaXZlciBzaHV0ZG93bi4KK3N0YXRpYyBzdHJ1Y3QgcmVzZXRfbWFwcyBndWFyZDsKK3N0YXRpYyBpbnQgcHJlcGFyZV9ub3JtYWxfYm9vdCh2b2lkKSB7CisgIHVpbnQ4X3QgY3VycmVudCwgbmV4dCwgYWZ0ZXI7CisgIGlmICghZ3VhcmQuY2huIHx8IGd1YXJkLmYub3duZXIgIT0gZ3VhcmQuYS5lZSB8fAorICAgICAgYnJfcmVhZDgoZ3VhcmQub2JzLCAmZ3VhcmQuYSwgZ3VhcmQuZi5hcGlkLCBCUl9SRUJPT1RfQ0VMTCwgJmN1cnJlbnQpIHx8CisgICAgICAhYnJfbm9ybWFsX3ZhbHVlKGN1cnJlbnQsICZuZXh0KSkgcmV0dXJuIDA7CisgIGlmIChicl93cml0ZTgoZ3VhcmQuY2huLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCBuZXh0KSkgcmV0dXJuIDA7CisgIGlmIChicl9yZWFkOChndWFyZC5vYnMsICZndWFyZC5hLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCAmYWZ0ZXIpIHx8IGFmdGVyICE9IG5leHQpCisgICAgSU9Mb2coIltwb3dlcl0gbm9ybWFsIGJvb3QgcmVhc29uIG5vdCB2ZXJpZmllZFxuIik7CisgIGVsc2UKKyAgICBJT0xvZygiW3Bvd2VyXSBub3JtYWwgYm9vdCByZWFzb24gdmVyaWZpZWRcbiIpOworICByZXR1cm4gMTsKK30KK3N0YXRpYyB2b2lkIHJlc3RvcmVfYm9vdF9ndWFyZCh2b2lkKSB7CisgIHVpbnQ4X3QgY3VycmVudCwgYmVmb3JlLCBhZnRlcjsKKyAgaWYgKCFicl9yZWFkOChndWFyZC5vYnMsICZndWFyZC5hLCBndWFyZC5mLmFwaWQsIEJSX1JFQk9PVF9DRUxMLCAmY3VycmVudCkgJiYKKyAgICAgICEoY3VycmVudCAmIEJSX1JFQk9PVF9NQVNLKSkKKyAgICAodm9pZClicl9zZXRfYm9vdGxvYWRlcihndWFyZC5vYnMsIGd1YXJkLmNobiwgJmd1YXJkLmEsIGd1YXJkLmYuYXBpZCwgJmJlZm9yZSwgJmFmdGVyKTsKK30KKyNlbmRpZgorCisvLyBBcm0gRmFzdGJvb3QgZm9yIGZhdWx0cy4gT25seSBhbiBvcmRlcmx5IGRlc2t0b3AgcG93ZXIgdHJhbnNpdGlvbiByZWxlYXNlcyBpdC4KIGludCBib290X3Jlc2V0X21hcmtfYm9vdGxvYWRlcihjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgc3RydWN0IHJlc2V0X21hcHMgbTsKICAgdWludDhfdCBiZWZvcmUgPSAweGZmLCBhZnRlciA9IDB4ZmY7CkBAIC0xMjYsNiArMTU3LDE1IEBAIGludCBib290X3Jlc2V0X21hcmtfYm9vdGxvYWRlcihjaGFyICp0ZXh0LCB1bnNpZ25lZCBjYXApIHsKICAgaWYgKG0uZi5vd25lciAhPSBtLmEuZWUpIHtzbnByaW50Zih0ZXh0LCBjYXAsICJtYXJrIHJlZnVzZWQ6IGFwaWQgJWQgaXMgb3duZWQgYnkgRUUgJWQiLCBtLmYuYXBpZCwgbS5mLm93bmVyKTsgdW5tYXBfYWxsKCZtKTsgcmV0dXJuIDU7fQogICByYyA9IGJyX3NldF9ib290bG9hZGVyKG0ub2JzLCBtLmNobiwgJm0uYSwgbS5mLmFwaWQsICZiZWZvcmUsICZhZnRlcik7CiAgIHNucHJpbnRmKHRleHQsIGNhcCwgIm1hcms6IGNlbGwgJTAyeCAtPiAlMDJ4IHJjPSVkIiwgYmVmb3JlLCBhZnRlciwgcmMpOworI2lmIGRlZmluZWQoWE5VX1RBUkdFVF9PU19PU1gpICYmIFhOVV9UQVJHRVRfT1NfT1NYCisgIGlmICghcmMgJiYgIWd1YXJkLmNobikgeworICAgIFBFX3BhcnNlX2Jvb3RfYXJnbigiYXV0b3Jlc2V0IiwgJnBsYXRmb3JtX3RpbWVkLCBzaXplb2YgcGxhdGZvcm1fdGltZWQpOworICAgIGlmICghcGxhdGZvcm1fdGltZWQpIHsKKyAgICAgIGd1YXJkID0gbTsKKyAgICAgIHJldHVybiAwOworICAgIH0KKyAgfQorI2VuZGlmCiAgIHVubWFwX2FsbCgmbSk7CiAgIHJldHVybiByYyA/IDEwICsgcmMgOiAwOwogfQpkaWZmIC0tZ2l0IGEvcGFja2FnZS9Cb290UmVzZXRDb3JlLmggYi9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaAppbmRleCBkMGY2Y2FhLi5mNzNmY2NkIDEwMDY0NAotLS0gYS9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaAorKysgYi9wYWNrYWdlL0Jvb3RSZXNldENvcmUuaApAQCAtNzIsNiArNzIsMTMgQEAgc3RhdGljIGlubGluZSBpbnQgYnJfd3JpdGU4KHZvbGF0aWxlIHVpbnQzMl90ICpjaG4sIGludCBhcGlkLCB1aW50OF90IGJ5dGVfYWRkciwKICAgY2hbQlJfQ01EIC8gNF0gPSBicl9jbWQoQlJfT1BfRVhUX1dSSVRFTCwgYnl0ZV9hZGRyLCAwKTsKICAgcmV0dXJuIGJyX3dhaXQoY2gpOwogfQorLy8gT25seSByZWxlYXNlIG91ciBib290bG9hZGVyIHJlcXVlc3QuIFByZXNlcnZlIHVucmVsYXRlZCByZWFzb25zIGFuZCBiaXQgMC4KK3N0YXRpYyBpbmxpbmUgaW50IGJyX25vcm1hbF92YWx1ZSh1aW50OF90IGN1cnJlbnQsIHVpbnQ4X3QgKm5leHQpIHsKKyAgaWYgKChjdXJyZW50ICYgQlJfUkVCT09UX01BU0spICE9IChCUl9SRUJPT1RfQk9PVExPQURFUiA8PCBCUl9SRUJPT1RfU0hJRlQpKSByZXR1cm4gMDsKKyAgKm5leHQgPSAodWludDhfdCkoY3VycmVudCAmIH5CUl9SRUJPT1RfTUFTSyk7CisgIHJldHVybiAxOworfQorCiAvLyBTZXRzIHRoZSByZWJvb3QtcmVhc29uIGNlbGwgdG8gImJvb3Rsb2FkZXIiLCBsZWF2aW5nIGJpdCAwLCBhbmQgcmVhZHMgaXQgYmFjay4gMCA9IHdyaXR0ZW4gYW5kIHZlcmlmaWVkLgogc3RhdGljIGlubGluZSBpbnQgYnJfc2V0X2Jvb3Rsb2FkZXIodm9sYXRpbGUgdWludDMyX3QgKm9icywgdm9sYXRpbGUgdWludDMyX3QgKmNobiwgY29uc3Qgc3RydWN0IGJyX2FyYml0ZXIgKmEsIGludCBhcGlkLCB1aW50OF90ICpiZWZvcmUsCiAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICB1aW50OF90ICphZnRlcikgewpkaWZmIC0tZ2l0IGEvcGFja2FnZS90ZXN0cy9ib290X3Bvd2VyX2hvc3QuYyBiL3BhY2thZ2UvdGVzdHMvYm9vdF9wb3dlcl9ob3N0LmMKaW5kZXggZWMxYjUyOC4uNDE1MmE0YSAxMDA2NDQKLS0tIGEvcGFja2FnZS90ZXN0cy9ib290X3Bvd2VyX2hvc3QuYworKysgYi9wYWNrYWdlL3Rlc3RzL2Jvb3RfcG93ZXJfaG9zdC5jCkBAIC04LDEwICs4LDIzIEBAIGVudW0gewogICBrUEVQYW5pY0RpYWdub3N0aWNzSW5Qcm9ncmVzcwogfTsKICNpbmNsdWRlICIuLi9Cb290UG93ZXIuaCIKKyNpbmNsdWRlICIuLi9Cb290UmVzZXRDb3JlLmgiCiBzdGF0aWMgdW5zaWduZWQgY2FsbHM7CiBzdGF0aWMgdWludDMyX3QgbGFzdDsKIHN0YXRpYyBpbnQgaW52b2tlKHVpbnQzMl90IGZpZCkgeyArK2NhbGxzOyBsYXN0ID0gZmlkOyByZXR1cm4gLTc7IH0KIGludCBtYWluKHZvaWQpIHsKKyAgZm9yICh1bnNpZ25lZCBiID0gMDsgYiA8IDI1NjsgYisrKSB7CisgICAgdWludDhfdCBuZXh0ID0gMHhmZjsKKyAgICBpbnQgY2xlYXIgPSBicl9ub3JtYWxfdmFsdWUoKHVpbnQ4X3QpYiwgJm5leHQpOworICAgIGFzc2VydChjbGVhciA9PSAoYiA9PSA0IHx8IGIgPT0gNSkpOworICAgIGFzc2VydChuZXh0ID09IChjbGVhciA/IChiICYgMSkgOiAweGZmKSk7CisgIH0KKyAgZm9yICh1bnNpZ25lZCB0ID0gMDsgdCA8IDMyOyB0KyspIHsKKyAgICBhc3NlcnQoIWJvb3RfcG93ZXJfbm9ybWFsKHQsIDEsIDEsIDYwKSk7CisgICAgYXNzZXJ0KCFib290X3Bvd2VyX25vcm1hbCh0LCAwLCAwLCAwKSk7CisgICAgYXNzZXJ0KGJvb3RfcG93ZXJfbm9ybWFsKHQsIDEsIDAsIDApID09ICh0ID09IGtQRUhhbHRDUFUgfHwgdCA9PSBrUEVVUFNEZWxheUhhbHRDUFUpKTsKKyAgICBhc3NlcnQoYm9vdF9wb3dlcl9ub3JtYWwodCwgMCwgMSwgMCkgPT0gKHQgPT0ga1BFUmVzdGFydENQVSkpOworICB9CiAgIGNvbnN0IHVuc2lnbmVkIG9mZltdID0ge2tQRUhhbHRDUFUsIGtQRVVQU0RlbGF5SGFsdENQVX07CiAgIGNvbnN0IHVuc2lnbmVkIHJlc2V0W10gPSB7a1BFUmVzdGFydENQVSwga1BFUGFuaWNSZXN0YXJ0Q1BVLCBrUEVQYW5pY1Jlc3RhcnRDUFVOb0NhbGxvdXRzfTsKICAgZm9yICh1bnNpZ25lZCBpID0gMDsgaSA8IHNpemVvZiBvZmYgLyBzaXplb2Ygb2ZmWzBdOyArK2kpIHsK'))
-          POWER1
-          printf '%s\n' "7e778aefc094ca5a2ec7eafd304d936c1971f08fe9685cacf6ea769aaf47bc84  $patch_file" | shasum -a 256 -c
-          git -C device apply --check "$patch_file"
-          git -C device apply "$patch_file"
-          mac_sdk="$(xcrun --sdk macosx --show-sdk-path)"
-          test -f "$mac_sdk/usr/include/assert.h"
-          xcrun --sdk macosx clang -isysroot "$mac_sdk" -std=c11 -O2 device/package/tests/boot_power_host.c -o "$RUNNER_TEMP/power-test"
-          "$RUNNER_TEMP/power-test"
-      - name: Apply author's compact panic diagnostic heading
-        shell: bash
-        run: |
-          set -euo pipefail
-          git -C device apply --check - <<'PATCH'
-          diff --git a/scripts/xnu-panic-screen.c b/scripts/xnu-panic-screen.c
-          index c09bfa4..c0e6fa5 100644
-          --- a/scripts/xnu-panic-screen.c
-          +++ b/scripts/xnu-panic-screen.c
-          @@ -267,7 +267,7 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main
-              * move up the stack. */
-             {
-               const u64 *fp = (const u64 *)__builtin_frame_address (0);
-          -    text (&g, "\nframes");
-          +    put (&g, '\n');  /* Compact frame heading for sheng macOS. */
-               for (unsigned i = 0; i < 24; i++) {
-                 const u64 at = (u64)fp;
-                 if (at < 0xfffffff000000000UL || (at & 15)) break;
-          PATCH
-          git -C device apply - <<'PATCH'
-          diff --git a/scripts/xnu-panic-screen.c b/scripts/xnu-panic-screen.c
-          index c09bfa4..c0e6fa5 100644
-          --- a/scripts/xnu-panic-screen.c
-          +++ b/scripts/xnu-panic-screen.c
-          @@ -267,7 +267,7 @@ __attribute__((noreturn, used, section(".text.b_main"))) void panic_screen_main
-              * move up the stack. */
-             {
-               const u64 *fp = (const u64 *)__builtin_frame_address (0);
-          -    text (&g, "\nframes");
-          +    put (&g, '\n');  /* Compact frame heading for sheng macOS. */
-               for (unsigned i = 0; i < 24; i++) {
-                 const u64 at = (u64)fp;
-                 if (at < 0xfffffff000000000UL || (at & 15)) break;
-          PATCH
-      - name: Download same official build inputs (no seed generation)
+          git -C device diff --stat
+      - name: Build only the fixed UEFI firmware; do not build or initialize any OS payload
         working-directory: UniXNU
         shell: bash
         run: |
           set -euo pipefail
           ./unixnu defconfig sheng_macos_defconfig -D ../device --os macos-27
-          ./unixnu fetch --os macos-27
-          # releng/15.1 advanced after the old driver's lock was recorded.
-          # Fetch the exact locked commit, then keep the driver's original checks.
-          dep=../device/drivers/Ath12kWifi/deps/freebsd
-          test ! -e "$dep"
-          mkdir -p "$dep"
-          git -C "$dep" init -q
-          git -C "$dep" remote add origin https://github.com/freebsd/freebsd-src.git
-          git -C "$dep" sparse-checkout init --cone
-          git -C "$dep" fetch --depth 1 --filter=blob:none origin 95719d8a895bf8170851e9844d9b4092b1d2b6fe
-          git -C "$dep" checkout --detach FETCH_HEAD
-          test "$(git -C "$dep" rev-parse HEAD)" = 95719d8a895bf8170851e9844d9b4092b1d2b6fe
-          python3 ../device/scripts/extract-files.py --device ../device
-          python3 ../device/drivers/Ath12kWifi/tools/fetch-sources.py
-      - name: Bind exact original APFS Data UUID and build kernel only
-        working-directory: UniXNU
-        shell: bash
-        env:
-          POWER1_DATA_UUID: ${{ secrets.POWER1_DATA_UUID }}
-        run: |
-          set -euo pipefail
-          umask 077
-          python3 - <<'PYCODE'
-          import os, pathlib, re, uuid
-          identity=str(uuid.UUID(os.environ['POWER1_DATA_UUID'])).upper()
-          print('::add-mask::'+identity)
-          print('::add-mask::'+identity.lower())
-          path=pathlib.Path('out/sheng/macos-27.3-26C5035r/sheng_macos/.config')
-          text,count=re.subn(r'^CONFIG_XNU_OWNER_DATA_VOLUME_UUID=.*$',f'CONFIG_XNU_OWNER_DATA_VOLUME_UUID="{identity}"',path.read_text(),flags=re.M)
-          assert count==1
-          path.write_text(text)
-          print('PASS exact UUID binding (same operation as runtime.bind_seed)')
-          PYCODE
-          ./unixnu kernel -D ../device --os macos-27 --uefi ../uefi-sheng
-          python3 - <<'PYCODE'
-          import os, pathlib, uuid
-          target=pathlib.Path('out/sheng/macos-27.3-26C5035r/sheng_macos')
-          k=target/'kernel/kernel.macho'
-          identity=str(uuid.UUID(os.environ['POWER1_DATA_UUID'])).upper()
-          assert identity.encode()+b'\0' in k.read_bytes()
-          p=target/'tree/build/sheng-source-storage/root-policies.bin'
-          assert p.read_bytes()[:8]==b'VROOTB01'
-          assert not (target/'runtime/data.dbr').exists()
-          print('PASS kernel UUID and root policy bundle; no Data seed generated')
-          PYCODE
-          git -C ../device diff --exit-code -- scripts/policies/macos-27.3-26C5035r
-      - name: Validate candidate structure and encrypt output locally to the owner's public certificate
+          ./unixnu build firmware -D ../device --os macos-27 --uefi ../uefi-sheng --target DEBUG
+      - name: Verify firmware geometry and module inventory, encrypt the artifact
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          target=UniXNU/out/sheng/macos-27.3-26C5035r/sheng_macos
+          out=uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV
+          test -f "$out/SILICIUM_UEFI.fd"
+          test "$(stat -f%z "$out/SILICIUM_UEFI.fd")" = 3145728
+          test -f "$out/FVMAIN.inf"
+          ! grep -q 'ShengBootGuardDxe' "$out/FVMAIN.inf"
+          for mod in DarwinBoot UniXNU ShengKeyInputDxe; do grep -q "$mod" "$out/FVMAIN.inf"; done
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0,'UniXNU/scripts')
+          from unixnu import boot_template as t
+          fd=Path('uefi-sheng/Build/shengPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd').read_bytes()
+          files=t.fv_files(t.compressed_volume(fd)[4],8)[2]
+          mods={g:f for _,g,f in files}
+          assert '41b25e8b-81ed-4eeb-bbf6-a48245a3d0c8' not in mods
+          for g in ('1b64af87-8415-4b57-9b16-680d70913b9f','5c0e4b7a-31d2-4e8f-9a66-0b1f7d2c8e43'):
+              assert g in mods
+          sec=mods['f80697e9-7fd6-4665-8646-88e33ef71dfc']
+          assert b'DxeImageVerification' not in sec
+          autogen=list(Path('uefi-sheng/Build/shengPkg').glob('**/SecurityStubDxe/**/AutoGen.c'))
+          assert autogen
+          assert all('DxeImageVerificationLibConstructor' not in p.read_text(errors='replace') for p in autogen)
+          print('PASS 3 MiB FV, DarwinBoot/UniXNU retained, exactly requested build policy markers verified')
+          PY
           stage="$RUNNER_TEMP/private-stage"
           mkdir -p "$stage"
-          cp "$target/kernel/kernel.macho" "$stage/kernel.macho"
-          cp "$target/tree/build/sheng-source-storage/root-policies.bin" "$stage/root-policies.bin"
-          test -s "$stage/kernel.macho"
-          test -s "$stage/root-policies.bin"
-          ( cd "$stage"; shasum -a 256 kernel.macho root-policies.bin > SHA256SUMS )
-          tar -C "$stage" -cf "$RUNNER_TEMP/author-private.tar" kernel.macho root-policies.bin SHA256SUMS
+          cp "$out/SILICIUM_UEFI.fd" "$stage/"
+          ( cd "$stage"; shasum -a 256 SILICIUM_UEFI.fd > SHA256SUMS )
+          tar -C "$stage" -cf "$RUNNER_TEMP/author-private.tar" .
           cat > "$RUNNER_TEMP/recipient.pem" <<'CERTIFICATE'
           -----BEGIN CERTIFICATE-----
           MIIEHTCCAoWgAwIBAgIUUMJ8P2x8jcMoC0P43dRWZs/rPWEwDQYJKoZIhvcNAQEL
@@ -277,17 +204,15 @@ jobs:
           CERTIFICATE
           openssl_bin=/opt/local/libexec/openssl3/bin/openssl
           if [ ! -x "$openssl_bin" ]; then openssl_bin=/opt/local/bin/openssl; fi
-          "$openssl_bin" version | grep '^OpenSSL 3\.'
-          "$openssl_bin" cms -encrypt -aes-256-gcm -binary -outform DER -in "$RUNNER_TEMP/author-private.tar" -out "$RUNNER_TEMP/author-boot.cms" -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-          test -s "$RUNNER_TEMP/author-boot.cms"
-          ( cd "$RUNNER_TEMP"; shasum -a 256 author-boot.cms > author-boot.cms.sha256 )
-      - name: Upload only encrypted candidate
+          "$openssl_bin" cms -encrypt -aes-256-gcm -binary -outform DER -in "$RUNNER_TEMP/author-private.tar" -out "$RUNNER_TEMP/uefi-menu.cms" -recip "$RUNNER_TEMP/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          ( cd "$RUNNER_TEMP"; shasum -a 256 uefi-menu.cms > uefi-menu.cms.sha256 )
+      - name: Upload encrypted UEFI-only result
         uses: actions/upload-artifact@v4
         with:
-          name: sheng-power1-encrypted-kernel
+          name: sheng-menu-uefi-encrypted
           path: |
-            ${{ runner.temp }}/author-boot.cms
-            ${{ runner.temp }}/author-boot.cms.sha256
+            ${{ runner.temp }}/uefi-menu.cms
+            ${{ runner.temp }}/uefi-menu.cms.sha256
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
